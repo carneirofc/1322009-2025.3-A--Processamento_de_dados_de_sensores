@@ -1,0 +1,19 @@
+[project]
+name = "greenhouse-common"
+version = "0.1.0"
+description = "Biblioteca compartilhada da estufa inteligente: modelos, simulação, pipeline de pré-processamento e regra de irrigação."
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "scipy>=1.13",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/greenhouse_common"]
