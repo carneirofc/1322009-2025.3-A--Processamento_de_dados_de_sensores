@@ -1,0 +1,50 @@
+[project]
+name = "estufa-inteligente"
+version = "0.1.0"
+description = "Sistema IoT (simulado) para monitoramento e automação de irrigação em estufa inteligente — Projeto Integrador, Processamento de Dados de Sensores (UFJF)."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "Claudio Ferreira Carneiro" }]
+
+# O ambiente raiz carrega a biblioteca compartilhada e as libs de análise,
+# o que permite rodar o gerador de evidências (notebooks/generate_evidence.py)
+# sem subir nenhum serviço.
+dependencies = [
+    "greenhouse-common",
+    "matplotlib>=3.9",
+    "pandas>=2.2",
+    "numpy>=2.0",
+]
+
+[dependency-groups]
+# Ferramentas de desenvolvimento compartilhadas por todo o monorepo.
+dev = [
+    "pytest>=8.2",
+    "ruff>=0.6",
+    "jupyter>=1.0",
+]
+
+[tool.uv.workspace]
+members = [
+    "libs/*",
+    "services/*",
+]
+
+[tool.uv.sources]
+greenhouse-common = { workspace = true }
+
+[tool.uv]
+package = false
+default-groups = ["dev"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["libs", "services"]
+addopts = "-q"

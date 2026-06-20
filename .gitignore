@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# uv / venv
+.venv/
+uv.lock.bak
+
+# Ambiente
+.env
+
+# Dados e artefatos gerados
+data/influxdb/
+data/grafana/
+data/raw/
+docs/evidencias/*.png
+docs/evidencias/*.csv
+
+# SO / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Arquivos de trabalho de agentes de IA / prompts (locais — não versionar)
+AGENTS.md
+CLAUDE.md
+.claude/
+prompts/
+prompts.md
+PROMPTS.md
+*.prompt
+*.prompt.md
+
+# Documentos-fonte em PDF (não versionar)
+docs/*.pdf
