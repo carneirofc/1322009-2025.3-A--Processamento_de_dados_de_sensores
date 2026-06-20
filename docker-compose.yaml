@@ -1,0 +1,87 @@
+# ──────────────────────────────────────────────────────────────────────────
+# Infraestrutura da estufa inteligente.
+#
+# Sobe APENAS os serviços de infraestrutura (broker MQTT, banco de séries
+# temporais e visualização). Os serviços de aplicação em Python (simulator,
+# preprocessor, api) rodam localmente via `uv run` e se conectam a estes.
+#
+#   docker compose up -d
+#
+# Endpoints:
+#   - MQTT broker (Mosquitto) : localhost:1883   (websockets em 9001)
+#   - InfluxDB UI/API         : http://localhost:8086
+#   - Grafana                 : http://localhost:3000
+# ──────────────────────────────────────────────────────────────────────────
+name: estufa-inteligente
+
+services:
+  # ── Camada de comunicação (fog): broker MQTT publish/subscribe ──
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: estufa-mosquitto
+    restart: unless-stopped
+    ports:
+      - "1883:1883"   # MQTT
+      - "9001:9001"   # MQTT over WebSockets
+    volumes:
+      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto-data:/mosquitto/data
+      - mosquitto-log:/mosquitto/log
+    healthcheck:
+      test: ["CMD", "mosquitto_sub", "-t", "$$SYS/#", "-C", "1", "-i", "healthcheck", "-W", "3"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ── Camada de nuvem (cloud): armazenamento em séries temporais ──
+  influxdb:
+    image: influxdb:2.7
+    container_name: estufa-influxdb
+    restart: unless-stopped
+    ports:
+      - "8086:8086"
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: ${DOCKER_INFLUXDB_INIT_USERNAME:-admin}
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${DOCKER_INFLUXDB_INIT_PASSWORD:-estufa-admin-123}
+      DOCKER_INFLUXDB_INIT_ORG: ${GH_INFLUX__ORG:-ufjf}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${GH_INFLUX__BUCKET:-estufa}
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${GH_INFLUX__TOKEN:-dev-token-estufa-inteligente}
+      DOCKER_INFLUXDB_INIT_RETENTION: 90d
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+      - influxdb-config:/etc/influxdb2
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ── Camada de visualização (cloud): dashboards ──
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: estufa-grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GF_SECURITY_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      # Repassado ao datasource provisionado (ver infra/grafana/provisioning).
+      GH_INFLUX__TOKEN: ${GH_INFLUX__TOKEN:-dev-token-estufa-inteligente}
+      GH_INFLUX__ORG: ${GH_INFLUX__ORG:-ufjf}
+      GH_INFLUX__BUCKET: ${GH_INFLUX__BUCKET:-estufa}
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - influxdb
+
+volumes:
+  mosquitto-data:
+  mosquitto-log:
+  influxdb-data:
+  influxdb-config:
+  grafana-data:
