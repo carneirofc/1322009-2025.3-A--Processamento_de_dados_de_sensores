@@ -1,0 +1,15 @@
+% Quebra de linha em blocos de código longos (evita estouro de margem).
+\usepackage{fvextra}
+\fvset{breaklines=true,breakanywhere=true,fontsize=\small}
+
+% Tabelas largas em corpo menor, com colunas mais justas.
+\usepackage{etoolbox}
+\AtBeginEnvironment{longtable}{\footnotesize}
+\setlength{\tabcolsep}{4pt}
+
+% ABNT: título do sumário em caixa alta.
+\renewcommand{\contentsname}{SUMÁRIO}
+
+% Figuras ancoradas próximas ao texto que as referencia.
+\usepackage{float}
+\floatplacement{figure}{htbp}
