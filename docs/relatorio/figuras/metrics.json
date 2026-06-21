@@ -1,0 +1,39 @@
+{
+  "n_rows": 1440,
+  "missing_total": 317,
+  "out_of_range_total": 357,
+  "outliers_total": 412,
+  "irrigation_on_frac": 0.03125,
+  "metrics": {
+    "air_temperature": {
+      "std_before": 5.6544867317163,
+      "std_after": 4.949155738383888,
+      "rmse_raw": 2.6293949834866344,
+      "rmse_clean": 0.3384660728420162
+    },
+    "air_humidity": {
+      "std_before": 9.545988273291787,
+      "std_after": 9.031499526822548,
+      "rmse_raw": 3.255702386338439,
+      "rmse_clean": 0.9237962082615427
+    },
+    "soil_moisture": {
+      "std_before": 10.039189070246694,
+      "std_after": 9.384811054922709,
+      "rmse_raw": 3.5092058218579307,
+      "rmse_clean": 0.7243834994435895
+    },
+    "soil_temperature": {
+      "std_before": 3.1468169275230804,
+      "std_after": 2.474934641131518,
+      "rmse_raw": 1.9253096488100963,
+      "rmse_clean": 0.17211913637611098
+    },
+    "luminosity": {
+      "std_before": 32939.520112262806,
+      "std_after": 32324.020505445424,
+      "rmse_raw": 2066.67775149047,
+      "rmse_clean": 1079.762194791868
+    }
+  }
+}
