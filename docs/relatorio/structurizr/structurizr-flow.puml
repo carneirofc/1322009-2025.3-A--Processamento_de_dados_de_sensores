@@ -1,10 +1,10 @@
 @startuml
-title <size:24>Dynamic View: Estufa Inteligente - Preprocessor</size>\n<size:24>Fluxo dinamico de uma leitura atraves do preprocessor.</size>
+title <size:24>Dynamic View: Estufa Inteligente</size>\n<size:24>Fluxo de uma leitura: aquisicao -> tratamento -> atuacao.</size>
 
 set separator none
 top to bottom direction
-skinparam ranksep 30
-skinparam nodesep 20
+skinparam ranksep 20
+skinparam nodesep 5
 hide stereotype
 
 <style>
@@ -12,22 +12,22 @@ hide stereotype
     BackgroundColor: #ffffff;
     FontColor: #444444;
   }
-  // Element,Component
-  .Element-RWxlbWVudCxDb21wb25lbnQ= {
-    BackgroundColor: #85bbf0;
-    LineColor: #5d82a8;
+  // Element,Container,Cloud,Database
+  .Element-RWxlbWVudCxDb250YWluZXIsQ2xvdWQsRGF0YWJhc2U= {
+    BackgroundColor: #6a1b9a;
+    LineColor: #4a126b;
     LineStyle: 0;
     LineThickness: 2;
-    FontColor: #000000;
+    FontColor: #ffffff;
     FontSize: 24;
     HorizontalAlignment: center;
     Shadowing: 0;
     MaximumWidth: 450;
   }
-  // Element,Container,Cloud,Database
-  .Element-RWxlbWVudCxDb250YWluZXIsQ2xvdWQsRGF0YWJhc2U= {
-    BackgroundColor: #6a1b9a;
-    LineColor: #4a126b;
+  // Element,Container,Edge
+  .Element-RWxlbWVudCxDb250YWluZXIsRWRnZQ== {
+    BackgroundColor: #2e7d32;
+    LineColor: #205723;
     LineStyle: 0;
     LineThickness: 2;
     FontColor: #ffffff;
@@ -68,44 +68,21 @@ hide stereotype
     HorizontalAlignment: center;
     Shadowing: 0;
   }
-  // Preprocessor
-  .Boundary-UHJlcHJvY2Vzc29y {
-    BackgroundColor: #ffffff;
-    LineColor: #a13800;
-    LineStyle: 0;
-    LineThickness: 2;
-    FontColor: #ffffff;
-    FontSize: 24;
-    HorizontalAlignment: center;
-    Shadowing: 0;
-  }
 </style>
 
 rectangle "Estufa Inteligente\n<size:16>[Software System]</size>" <<Boundary-RXN0dWZhIEludGVsaWdlbnRl>> {
-  rectangle "Preprocessor\n<size:16>[Container: Python]</size>" <<Boundary-UHJlcHJvY2Vzc29y>> {
-    rectangle "==Gravador InfluxDB\n<size:16>[Component: influxdb-client]</size>\n\nEscreve pontos raw/clean e a decisao de irrigacao." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as EstufaInteligente.Preprocessor.GravadorInfluxDB
-    rectangle "==MQTT Publisher\n<size:16>[Component: paho-mqtt]</size>\n\nRepublica a leitura tratada em .../clean." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as EstufaInteligente.Preprocessor.MQTTPublisher
-    rectangle "==MQTT Subscriber\n<size:16>[Component: paho-mqtt]</size>\n\nAssina greenhouse/+/raw e desserializa as leituras (Pydantic)." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as EstufaInteligente.Preprocessor.MQTTSubscriber
-    rectangle "==Janela Deslizante\n<size:16>[Component: collections.deque]</size>\n\nMantem as ultimas N leituras por dispositivo." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as EstufaInteligente.Preprocessor.JanelaDeslizante
-    rectangle "==Pipeline de Pre-processamento\n<size:16>[Component: greenhouse_common.pipeline]</size>\n\nValidacao -> Hampel -> imputacao -> filtragem." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as EstufaInteligente.Preprocessor.PipelinedePreprocessamento
-    rectangle "==Regra de Decisao\n<size:16>[Component: greenhouse_common.decision]</size>\n\nDecide irrigacao com histerese sobre o dado tratado." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as EstufaInteligente.Preprocessor.RegradeDecisao
-  }
-
+  rectangle "==Atuador de Irrigacao\n<size:16>[Container: Python]</size>\n\nReage a leitura tratada (.../clean), decide e aciona a irrigacao; registra a decisao." <<Element-RWxlbWVudCxDb250YWluZXIsRm9n>> as EstufaInteligente.AtuadordeIrrigacao
   database "==Banco de Series Temporais\n<size:16>[Container: InfluxDB 2.x]</size>\n\nArmazena leituras raw/clean e o historico de irrigacao (retencao 90 d)." <<Element-RWxlbWVudCxDb250YWluZXIsQ2xvdWQsRGF0YWJhc2U=>> as EstufaInteligente.BancodeSeriesTemporais
+  rectangle "==Simulator\n<size:16>[Container: Python]</size>\n\nSimula sensores (ruido, deriva, lacunas, outliers) e publica leituras via MQTT." <<Element-RWxlbWVudCxDb250YWluZXIsRWRnZQ==>> as EstufaInteligente.Simulator
   rectangle "==Broker MQTT\n<size:16>[Container: Eclipse Mosquitto]</size>\n\nTransporte publish/subscribe das leituras (raw e clean)." <<Element-RWxlbWVudCxDb250YWluZXIsRm9n>> as EstufaInteligente.BrokerMQTT
+  rectangle "==Preprocessor\n<size:16>[Container: Python]</size>\n\nPre-processa as leituras e republica o dado tratado; grava as series no banco." <<Element-RWxlbWVudCxDb250YWluZXIsRm9n>> as EstufaInteligente.Preprocessor
 }
 
-rectangle "==Broker MQTT\n<size:16>[Container: Eclipse Mosquitto]</size>\n\nTransporte publish/subscribe das leituras (raw e clean)." <<Element-RWxlbWVudCxDb250YWluZXIsRm9n>> as EstufaInteligente.BrokerMQTT
-database "==Banco de Series Temporais\n<size:16>[Container: InfluxDB 2.x]</size>\n\nArmazena leituras raw/clean e o historico de irrigacao (retencao 90 d)." <<Element-RWxlbWVudCxDb250YWluZXIsQ2xvdWQsRGF0YWJhc2U=>> as EstufaInteligente.BancodeSeriesTemporais
-
-EstufaInteligente.BrokerMQTT --> EstufaInteligente.Preprocessor.MQTTSubscriber <<Relationship-UmVsYXRpb25zaGlw>> : "1: 1. Entrega leitura bruta\n<size:16>[MQTT]</size>"
-EstufaInteligente.Preprocessor.MQTTSubscriber --> EstufaInteligente.Preprocessor.JanelaDeslizante <<Relationship-UmVsYXRpb25zaGlw>> : "2: 2. Adiciona a janela"
-EstufaInteligente.Preprocessor.JanelaDeslizante --> EstufaInteligente.Preprocessor.PipelinedePreprocessamento <<Relationship-UmVsYXRpb25zaGlw>> : "3: 3. Executa o pipeline"
-EstufaInteligente.Preprocessor.PipelinedePreprocessamento --> EstufaInteligente.Preprocessor.RegradeDecisao <<Relationship-UmVsYXRpb25zaGlw>> : "4: 4. Decide irrigacao"
-EstufaInteligente.Preprocessor.PipelinedePreprocessamento --> EstufaInteligente.Preprocessor.GravadorInfluxDB <<Relationship-UmVsYXRpb25zaGlw>> : "5: 5. Grava raw + clean"
-EstufaInteligente.Preprocessor.RegradeDecisao --> EstufaInteligente.Preprocessor.GravadorInfluxDB <<Relationship-UmVsYXRpb25zaGlw>> : "6: 6. Grava decisao"
-EstufaInteligente.Preprocessor.GravadorInfluxDB --> EstufaInteligente.BancodeSeriesTemporais <<Relationship-UmVsYXRpb25zaGlw>> : "7: 7. Persiste no TSDB\n<size:16>[HTTP (line protocol)]</size>"
-EstufaInteligente.Preprocessor.PipelinedePreprocessamento --> EstufaInteligente.Preprocessor.MQTTPublisher <<Relationship-UmVsYXRpb25zaGlw>> : "8: 8. Encaminha tratado"
-EstufaInteligente.Preprocessor.MQTTPublisher --> EstufaInteligente.BrokerMQTT <<Relationship-UmVsYXRpb25zaGlw>> : "9: 9. Publica clean\n<size:16>[MQTT]</size>"
+EstufaInteligente.Simulator --> EstufaInteligente.BrokerMQTT <<Relationship-UmVsYXRpb25zaGlw>> : "1: 1. Publica leitura bruta (.../raw)\n<size:16>[MQTT]</size>"
+EstufaInteligente.BrokerMQTT --> EstufaInteligente.Preprocessor <<Relationship-UmVsYXRpb25zaGlw>> : "2: 2. Entrega a leitura bruta\n<size:16>[MQTT]</size>"
+EstufaInteligente.Preprocessor --> EstufaInteligente.BancodeSeriesTemporais <<Relationship-UmVsYXRpb25zaGlw>> : "3: 3. Grava as leituras raw + clean\n<size:16>[HTTP (line protocol)]</size>"
+EstufaInteligente.Preprocessor --> EstufaInteligente.BrokerMQTT <<Relationship-UmVsYXRpb25zaGlw>> : "4: 4. Publica leitura tratada (.../clean)\n<size:16>[MQTT]</size>"
+EstufaInteligente.BrokerMQTT --> EstufaInteligente.AtuadordeIrrigacao <<Relationship-UmVsYXRpb25zaGlw>> : "5: 5. Entrega leitura tratada\n<size:16>[MQTT]</size>"
+EstufaInteligente.AtuadordeIrrigacao --> EstufaInteligente.BancodeSeriesTemporais <<Relationship-UmVsYXRpb25zaGlw>> : "6: 6. Registra a decisao de irrigacao\n<size:16>[HTTP (line protocol)]</size>"
 
 @enduml

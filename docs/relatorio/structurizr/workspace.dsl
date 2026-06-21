@@ -9,14 +9,15 @@ workspace "Estufa Inteligente" "Sistema IoT (simulado) de monitoramento ambienta
 
             mosquitto = container "Broker MQTT" "Transporte publish/subscribe das leituras (raw e clean)." "Eclipse Mosquitto" "Fog"
 
-            preprocessor = container "Preprocessor" "Pre-processa as leituras e decide a irrigacao; grava no banco de series." "Python" "Fog" {
+            preprocessor = container "Preprocessor" "Pre-processa as leituras e republica o dado tratado; grava as series no banco." "Python" "Fog" {
                 subscriber = component "MQTT Subscriber" "Assina greenhouse/+/raw e desserializa as leituras (Pydantic)." "paho-mqtt"
                 buffer = component "Janela Deslizante" "Mantem as ultimas N leituras por dispositivo." "collections.deque"
                 pipeline = component "Pipeline de Pre-processamento" "Validacao -> Hampel -> imputacao -> filtragem." "greenhouse_common.pipeline"
-                decision = component "Regra de Decisao" "Decide irrigacao com histerese sobre o dado tratado." "greenhouse_common.decision"
-                writer = component "Gravador InfluxDB" "Escreve pontos raw/clean e a decisao de irrigacao." "influxdb-client"
+                writer = component "Gravador InfluxDB" "Escreve as leituras raw/clean no banco de series." "influxdb-client"
                 publisher = component "MQTT Publisher" "Republica a leitura tratada em .../clean." "paho-mqtt"
             }
+
+            actuator = container "Atuador de Irrigacao" "Reage a leitura tratada (.../clean), decide e aciona a irrigacao; registra a decisao." "Python" "Fog"
 
             influxdb = container "Banco de Series Temporais" "Armazena leituras raw/clean e o historico de irrigacao (retencao 90 d)." "InfluxDB 2.x" "Cloud,Database"
 
@@ -32,7 +33,9 @@ workspace "Estufa Inteligente" "Sistema IoT (simulado) de monitoramento ambienta
         simulator -> mosquitto "Publica leituras brutas (greenhouse/+/raw)" "MQTT"
         mosquitto -> preprocessor "Entrega leituras brutas" "MQTT"
         preprocessor -> mosquitto "Publica leituras tratadas (.../clean)" "MQTT"
-        preprocessor -> influxdb "Grava raw/clean + irrigacao" "HTTP (line protocol)"
+        preprocessor -> influxdb "Grava leituras raw/clean" "HTTP (line protocol)"
+        mosquitto -> actuator "Entrega leitura tratada (.../clean)" "MQTT"
+        actuator -> influxdb "Registra a decisao de irrigacao" "HTTP (line protocol)"
         api -> influxdb "Consulta series (Flux)" "HTTP"
         grafana -> influxdb "Consulta series (Flux)" "HTTP"
 
@@ -40,10 +43,8 @@ workspace "Estufa Inteligente" "Sistema IoT (simulado) de monitoramento ambienta
         mosquitto -> subscriber "Entrega leitura bruta" "MQTT"
         subscriber -> buffer "Adiciona leitura"
         buffer -> pipeline "Fornece janela (DataFrame)"
-        pipeline -> decision "Dado tratado"
-        pipeline -> writer "Pontos raw + clean"
-        decision -> writer "Decisao de irrigacao"
-        writer -> influxdb "Escreve pontos" "HTTP (line protocol)"
+        pipeline -> writer "Leitura tratada (raw + clean)"
+        writer -> influxdb "Escreve as leituras" "HTTP (line protocol)"
         pipeline -> publisher "Leitura tratada"
         publisher -> mosquitto "Publica tratada (.../clean)" "MQTT"
     }
@@ -64,16 +65,13 @@ workspace "Estufa Inteligente" "Sistema IoT (simulado) de monitoramento ambienta
             autolayout tb
         }
 
-        dynamic preprocessor "flow" "Fluxo dinamico de uma leitura atraves do preprocessor." {
-            mosquitto -> subscriber "1. Entrega leitura bruta"
-            subscriber -> buffer "2. Adiciona a janela"
-            buffer -> pipeline "3. Executa o pipeline"
-            pipeline -> decision "4. Decide irrigacao"
-            pipeline -> writer "5. Grava raw + clean"
-            decision -> writer "6. Grava decisao"
-            writer -> influxdb "7. Persiste no TSDB"
-            pipeline -> publisher "8. Encaminha tratado"
-            publisher -> mosquitto "9. Publica clean"
+        dynamic estufa "flow" "Fluxo de uma leitura: aquisicao -> tratamento -> atuacao." {
+            simulator -> mosquitto "1. Publica leitura bruta (.../raw)"
+            mosquitto -> preprocessor "2. Entrega a leitura bruta"
+            preprocessor -> influxdb "3. Grava as leituras raw + clean"
+            preprocessor -> mosquitto "4. Publica leitura tratada (.../clean)"
+            mosquitto -> actuator "5. Entrega leitura tratada"
+            actuator -> influxdb "6. Registra a decisao de irrigacao"
             autolayout tb
         }
 
