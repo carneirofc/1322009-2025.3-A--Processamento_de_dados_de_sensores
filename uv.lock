@@ -12,11 +12,29 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "actuator",
     "api",
     "estufa-inteligente",
     "greenhouse-common",
     "preprocessor",
     "simulator",
+]
+
+[[package]]
+name = "actuator"
+version = "0.1.0"
+source = { editable = "services/actuator" }
+dependencies = [
+    { name = "greenhouse-common" },
+    { name = "influxdb-client" },
+    { name = "paho-mqtt" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "greenhouse-common", editable = "libs/greenhouse-common" },
+    { name = "influxdb-client", specifier = ">=1.43" },
+    { name = "paho-mqtt", specifier = ">=2.1" },
 ]
 
 [[package]]

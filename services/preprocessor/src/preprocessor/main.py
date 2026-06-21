@@ -7,10 +7,10 @@ Fluxo do serviço:
 3. A cada nova leitura, executa o pipeline de pré-processamento sobre a janela
    (validação → outliers → imputação → filtragem) e extrai o valor tratado mais
    recente.
-4. Aplica a regra de decisão de irrigação sobre os dados já tratados.
-5. Persiste no InfluxDB os pontos brutos (``stage=raw``), tratados
-   (``stage=clean``) e a decisão de irrigação.
-6. Republica a leitura tratada em ``greenhouse/<device>/clean``.
+4. Persiste no InfluxDB os pontos brutos (``stage=raw``) e tratados
+   (``stage=clean``).
+5. Republica a leitura tratada em ``greenhouse/<device>/clean`` — consumida pelo
+   serviço atuador, que decide e aciona a irrigação.
 
 Execução::
 
@@ -26,7 +26,6 @@ from collections import defaultdict, deque
 import paho.mqtt.client as mqtt
 import pandas as pd
 from greenhouse_common.config import get_settings
-from greenhouse_common.decision import decide_from_reading
 from greenhouse_common.models import VARIABLE_KEYS, GreenhouseReading
 from greenhouse_common.pipeline import run_pipeline
 from influxdb_client import InfluxDBClient, Point, WritePrecision
@@ -80,17 +79,14 @@ class Preprocessor:
         if cleaned is None:
             return
 
-        decision = decide_from_reading(cleaned)
-        self._persist(reading, cleaned, decision)
+        self._persist(reading, cleaned)
         self._republish(cleaned)
 
         log.info(
-            "%s soil raw=%s -> clean=%s | irrigar=%s (%s)",
+            "%s soil raw=%s -> clean=%s (republicado em .../clean)",
             device,
             _fmt(reading.soil_moisture),
             _fmt(cleaned.soil_moisture),
-            decision.irrigate,
-            decision.reason,
         )
 
     # ── Núcleo: aplica o pipeline sobre a janela e devolve a última leitura ──
@@ -110,15 +106,10 @@ class Preprocessor:
         )
 
     # ── Persistência no InfluxDB ──
-    def _persist(self, raw, clean, decision) -> None:
+    def _persist(self, raw, clean) -> None:
         points = [
             self._reading_point(raw, stage="raw"),
             self._reading_point(clean, stage="clean"),
-            Point("irrigacao")
-            .tag("device", decision.device_id)
-            .field("irrigar", int(decision.irrigate))
-            .field("motivo", decision.reason)
-            .time(decision.timestamp, WritePrecision.NS),
         ]
         try:
             self.write_api.write(bucket=self.bucket, record=points)

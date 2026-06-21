@@ -1,7 +1,7 @@
 [project]
 name = "preprocessor"
 version = "0.1.0"
-description = "Serviço de névoa (fog): consome MQTT, pré-processa, decide irrigação e grava no InfluxDB."
+description = "Serviço de névoa (fog): consome MQTT, pré-processa e grava no InfluxDB; republica a leitura tratada (clean)."
 requires-python = ">=3.12"
 dependencies = [
     "greenhouse-common",

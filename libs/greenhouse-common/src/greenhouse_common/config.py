@@ -27,6 +27,8 @@ class MqttSettings(BaseModel):
     keepalive: int = 60
     # Tópico assinado pelo preprocessor; o '+' casa qualquer device_id.
     raw_topic: str = "greenhouse/+/raw"
+    # Tópico (wildcard) assinado pelo actuator; o '+' casa qualquer device_id.
+    clean_topic: str = "greenhouse/+/clean"
     # Prefixo usado para publicar dados tratados: <prefix>/<device_id>/clean
     clean_topic_prefix: str = "greenhouse"
     device_id: str = "estufa-01"
