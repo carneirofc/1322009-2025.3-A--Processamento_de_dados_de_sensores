@@ -33,7 +33,8 @@ flowchart LR
     end
     subgraph fog["Fog"]
         MQTT["Mosquitto<br/>(broker MQTT)"]
-        PRE["preprocessor<br/>pipeline + decisão"]
+        PRE["preprocessor<br/>pipeline + republica clean"]
+        ACT["actuator<br/>decide + aciona"]
     end
     subgraph cloud["Cloud"]
         INFLUX[("InfluxDB<br/>séries temporais")]
@@ -43,8 +44,10 @@ flowchart LR
 
     SIM -- "greenhouse/+/raw" --> MQTT
     MQTT -- "raw" --> PRE
-    PRE -- "leitura raw/clean + irrigacao" --> INFLUX
+    PRE -- "leitura raw/clean" --> INFLUX
     PRE -- "greenhouse/+/clean" --> MQTT
+    MQTT -- "clean" --> ACT
+    ACT -- "irrigacao" --> INFLUX
     INFLUX --> API
     INFLUX --> GRAF
 ```
@@ -52,7 +55,8 @@ flowchart LR
 | Camada | Componente | Papel | Requisito |
 |---|---|---|---|
 | Edge | `services/simulator` | Gera leituras sintéticas (ruído, lacunas, outliers) e publica em MQTT | 4.2, 4.3 |
-| Fog | `services/preprocessor` | Pipeline de pré-processamento, decisão de irrigação, gravação no InfluxDB | 4.3–4.6 |
+| Fog | `services/preprocessor` | Pipeline de pré-processamento, gravação no InfluxDB e republicação do dado tratado | 4.3–4.5 |
+| Fog | `services/actuator` | Consome o dado tratado (MQTT), decide e aciona a irrigação | 4.4, 4.6 |
 | Cloud | `services/api` | API REST (FastAPI) de consulta das séries e da irrigação | 4.6 |
 | Cloud | InfluxDB / Grafana | Armazenamento em séries temporais e dashboards | 4.5, 4.7 |
 | Lib | `libs/greenhouse-common` | Modelos, simulação, pipeline, decisão e configuração (reuso) | 4.2, 4.4 |
@@ -78,7 +82,8 @@ flowchart LR
 │       └── decision.py              # regra de decisão de irrigação
 ├── services/
 │   ├── simulator/                   # edge — publica leituras em MQTT
-│   ├── preprocessor/                # fog — trata, decide e grava no InfluxDB
+│   ├── preprocessor/                # fog — trata, grava e republica (clean)
+│   ├── actuator/                    # fog — decide e aciona a irrigação (consome clean)
 │   └── api/                         # cloud — API REST (FastAPI)
 ├── scripts/generate_dataset.py      # simula os sensores -> data/raw/*.csv
 ├── notebooks/
@@ -127,7 +132,8 @@ docker compose up -d
 
 # 4. Rodar os serviços (cada um em um terminal)
 uv run --package simulator simulator        # edge: publica leituras simuladas
-uv run --package preprocessor preprocessor  # fog: trata, decide e grava
+uv run --package preprocessor preprocessor  # fog: trata, grava e republica (clean)
+uv run --package actuator actuator          # fog: decide e aciona a irrigação (consome clean)
 uv run --package api api                     # cloud: http://localhost:8000/docs
 ```
 

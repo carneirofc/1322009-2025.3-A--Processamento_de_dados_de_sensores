@@ -66,7 +66,8 @@ PlantUML (ver [§9](#9-como-reproduzir)).
 | Camada | Componente | Papel | Requisito |
 |---|---|---|---|
 | Edge | `services/simulator` | Gera leituras sintéticas e publica em MQTT | 4.2, 4.3 |
-| Fog | `services/preprocessor` | Pipeline de pré-processamento, decisão de irrigação, gravação | 4.3–4.6 |
+| Fog | `services/preprocessor` | Pipeline de pré-processamento, gravação e republicação do dado tratado | 4.3–4.5 |
+| Fog | `services/actuator` | Consome o dado tratado (MQTT), decide e aciona a irrigação | 4.4, 4.6 |
 | Cloud | `services/api` | API REST de consulta das séries e da irrigação | 4.6 |
 | Cloud | Grafana / Matplotlib | Dashboards e gráficos | 4.7 |
 | Lib | `libs/greenhouse-common` | Modelos, simulação, pipeline e decisão (reuso) | 4.2, 4.4 |
@@ -254,10 +255,11 @@ usuário/aplicações usa **HTTP (REST)**. São escolhas complementares:
 | Escalabilidade | fan-out via broker | 1:1 |
 | Melhor para | muitos sensores, banda restrita | dashboards, integração externa |
 
-**Justificativa.** Para **N sensores** publicando continuamente em rede possivelmente
-instável e de baixa banda, MQTT é o padrão de fato [@oasis2019; @farooq2022]: o **broker** desacopla
-produtores e consumidores, o **QoS 1** garante entrega *ao menos uma vez*, e a
-conexão persistente reduz latência e consumo. Já a **API REST** é ideal para
+**Justificativa.** Para **N sensores** publicando continuamente em uma rede
+possivelmente instável e de baixa banda, MQTT é o padrão de fato
+[@oasis2019; @farooq2022]: o **broker** desacopla produtores e consumidores, o
+**QoS 1** garante entrega *ao menos uma vez*, e a conexão persistente reduz
+latência e consumo. Já a **API REST** é ideal para
 acesso sob demanda por navegadores, BI e serviços de terceiros.
 
 ### 3.2 Fluxo de dados e tópicos
@@ -267,13 +269,17 @@ flowchart LR
     SIM["simulator (edge)"] -- "greenhouse/estufa-01/raw<br/>QoS 1" --> MQTT["Mosquitto"]
     MQTT -- "greenhouse/+/raw" --> PRE["preprocessor (fog)"]
     PRE -- "greenhouse/estufa-01/clean" --> MQTT
-    PRE -- "grava" --> INF[("InfluxDB")]
+    PRE -- "grava raw/clean" --> INF[("InfluxDB")]
+    MQTT -- "greenhouse/+/clean" --> ACT["actuator (fog)"]
+    ACT -- "registra irrigação" --> INF
 ```
 
-- **`greenhouse/<device_id>/raw`** — leituras brutas publicadas pelo simulador.
-- **`greenhouse/<device_id>/clean`** — leituras tratadas republicadas pelo fog.
-- O `+` (`greenhouse/+/raw`) é um *wildcard* que assina **todos** os
-  dispositivos com uma única inscrição.
+- **`greenhouse/<device_id>/raw`** — leituras brutas publicadas pelo simulador;
+  assinadas pelo **preprocessor**.
+- **`greenhouse/<device_id>/clean`** — leituras tratadas republicadas pelo
+  preprocessor; assinadas pelo **actuator**, que decide a irrigação.
+- O `+` (em `greenhouse/+/raw` e `greenhouse/+/clean`) é um *wildcard* que assina
+  **todos** os dispositivos com uma única inscrição.
 
 A serialização usa **JSON** validado por Pydantic (legível, interoperável):
 
@@ -315,8 +321,8 @@ flowchart LR
 ```
 
 A figura central abaixo mostra o efeito **estágio a estágio** sobre a temperatura
-do ar — do bruto ruidoso (①) ao sinal tratado praticamente colado ao valor real
-(⑤), com **RMSE caindo de 2,63 °C para 0,34 °C (87 % melhor)**:
+do ar — do bruto ruidoso (①) ao sinal tratado praticamente sobreposto ao valor
+real (⑤), com **RMSE caindo de 2,63 °C para 0,34 °C (87 % melhor)**:
 
 ![Pipeline estágio a estágio](figuras/04_pipeline_estagios.png)
 
@@ -379,9 +385,9 @@ def impute_missing(df):
 ![Imputação por interpolação temporal](figuras/06_imputacao_zoom.png)
 
 > **Por que interpolação temporal?** Variáveis ambientais são contínuas e
-> suaves; em lacunas curtas a interpolação linear no tempo é mais fiel que
-> média/última-observação, e não introduz degraus. Resultado: **0 dados
-> faltantes** após a etapa (de 317 lacunas + 357 fora-de-faixa + 412 outliers).
+> suaves; em lacunas curtas a interpolação linear no tempo é mais fiel que a
+> média ou a última observação, e não introduz degraus. Resultado: **0 dados
+> faltantes** após a etapa (de 317 lacunas + 357 fora de faixa + 412 outliers).
 
 ### 4.4 Etapa 4 — Filtragem de ruído (média móvel e Kalman)
 
@@ -466,7 +472,8 @@ mais forte, pois compara com o valor real conhecido da simulação:
 ### 4.7 Decisão de irrigação sobre o dado tratado
 
 A regra de decisão opera **sobre os dados limpos**, com histerese (liga em 30 %,
-desliga em 60 %) e antecipação por calor/ar seco:
+desliga em 60 %) e antecipação por calor/ar seco. Ela é executada pelo **serviço
+atuador** (§6.2), que reage por evento à leitura tratada publicada no broker:
 
 ```python
 if soil_moisture <= t.soil_moisture_on:          # 30 %
@@ -508,7 +515,7 @@ Dois *measurements*; **tags** indexadas para filtro, **fields** para valores:
 | Measurement | Tags | Fields | Observação |
 |---|---|---|---|
 | `leitura` | `device`, `stage` (`raw`\|`clean`) | `air_temperature`, `air_humidity`, `soil_moisture`, `soil_temperature`, `luminosity` | a tag `stage` guarda bruto **e** tratado lado a lado |
-| `irrigacao` | `device` | `irrigar` (int 0/1), `motivo` (str) | trilha de auditoria da decisão |
+| `irrigacao` | `device` | `irrigar` (int 0/1), `motivo` (str) | trilha de auditoria da decisão (gravada pelo `actuator`) |
 
 ```python
 # services/preprocessor/src/preprocessor/main.py
@@ -537,19 +544,22 @@ return point.time(reading.timestamp, WritePrecision.NS)
 | Camada | Onde processa | O quê |
 |---|---|---|
 | **Edge** | nó do sensor | aquisição e publicação MQTT (mínimo processamento) |
-| **Fog** | gateway local | **pré-processamento** e **decisão** perto da fonte → menor latência e menos tráfego para a nuvem |
+| **Fog** | gateway local | **pré-processamento** (`preprocessor`) e **decisão/atuação** (`actuator`) perto da fonte → menor latência e operação mesmo com a nuvem indisponível |
 | **Cloud** | servidor central | armazenamento (InfluxDB), consulta (API) e visualização (Grafana) |
 
-Colocar o pipeline no **fog** é uma decisão de arquitetura: a limpeza e a decisão
-de irrigação são **críticas em latência** e devem continuar funcionando mesmo com
-a nuvem indisponível.
+Colocar o pipeline e a atuação no **fog** é uma decisão de arquitetura: a limpeza
+e a decisão de irrigação são **críticas em latência** e devem continuar
+funcionando mesmo com a nuvem indisponível.
 
 ### 6.2 Integração orientada a eventos + API REST
 
 Dois estilos de integração coexistem:
 
-- **Orientada a eventos (MQTT):** desacopla simulador, preprocessor e quaisquer
-  novos consumidores — basta assinar um tópico.
+- **Orientada a eventos (MQTT):** o broker desacopla produtores e consumidores. O
+  **`actuator`** é um consumidor concreto desse modelo — assina `greenhouse/+/clean`
+  e reage à leitura tratada **por evento (push)**, com baixa latência e sem
+  consultar o banco. Novos consumidores (alertas, outro nó de borda, um app web
+  via WebSockets na 9001) só precisam assinar o tópico, sem se acoplar ao InfluxDB.
 - **API REST (FastAPI):** integração síncrona para dashboards e terceiros.
 
 ```python
@@ -580,13 +590,14 @@ flowchart LR
       SIM[simulator]
     end
     subgraph fog["Fog"]
-      MQTT[Mosquitto]; PRE[preprocessor]
+      MQTT[Mosquitto]; PRE[preprocessor]; ACT[actuator]
     end
     subgraph cloud["Cloud"]
       INF[(InfluxDB)]; API[FastAPI]; GRAF[Grafana]
     end
     SIM --> MQTT --> PRE --> INF
     PRE -. clean .-> MQTT
+    MQTT -. clean .-> ACT --> INF
     INF --> API
     INF --> GRAF
 ```
@@ -594,22 +605,23 @@ flowchart LR
 ### 6.3 Detalhamento C4 — componentes e fluxo dinâmico
 
 **C4 — Nível 3 · Componentes do `preprocessor`** (o núcleo analítico, decomposto
-em responsabilidades testáveis):
+em responsabilidades testáveis — assinatura, janela, pipeline, gravação e
+republicação):
 
 ![C4 — Componentes do Preprocessor](structurizr/structurizr-components.svg)
 
-**C4 — Visão dinâmica** · o caminho de **uma leitura** pelos componentes,
-numerado na ordem de execução (assinatura → janela → pipeline → decisão →
-gravação → republicação):
+**C4 — Visão dinâmica** · o caminho de **uma leitura** ponta a ponta, numerado na
+ordem de execução: aquisição → tratamento (`preprocessor`) → republicação no
+broker → **consumo e decisão pelo `actuator`** → registro da irrigação:
 
 ![C4 — Fluxo dinâmico](structurizr/structurizr-flow.svg)
 
 ### 6.4 Validação ao vivo do fluxo ponta a ponta
 
-A infraestrutura (`docker compose up -d`) e os três serviços foram **executados
-de fato** e o caminho completo foi verificado em tempo real:
+A infraestrutura (`docker compose up -d`) e os serviços foram **executados de
+fato** e o caminho completo foi verificado em tempo real:
 
-`simulator → MQTT (Mosquitto) → preprocessor (pipeline + decisão) → InfluxDB → API REST / Grafana`
+`simulator → MQTT → preprocessor → InfluxDB (raw/clean) + …/clean → actuator → InfluxDB (irrigação) → API REST / Grafana`
 
 | Verificação | Resultado observado |
 |---|---|
@@ -617,15 +629,24 @@ de fato** e o caminho completo foi verificado em tempo real:
 | `GET /latest` | valores atuais (ex.: solo 48,9 % · ar 30,5 °C · umidade 67 % · luz 83 667 lux) |
 | `GET /readings?stage=raw` | série bruta crescendo (18 pontos / 10 min) |
 | `GET /readings?stage=clean` | série tratada crescendo (19 pontos / 10 min) |
-| `GET /irrigation` | 20 decisões registradas (ex.: `irrigar=False — umidade do solo 44,6% adequada`) |
+| `GET /irrigation` | decisões registradas pelo `actuator` (ex.: `irrigar=False — umidade do solo 44,6% adequada`) |
 | Grafana | datasource `InfluxDB-Estufa` + dashboard "Estufa Inteligente" provisionados e ativos |
 
-Trecho real do log do `preprocessor` durante a execução (bruto → tratado → decisão):
+**Validação do seam `clean → actuator`.** Publicando leituras tratadas em
+`greenhouse/+/clean`, confirmou-se que o `actuator` as consome, decide, aciona a
+válvula (simulada — registrada em log) e grava a decisão no InfluxDB — pontos
+`irrigacao` confirmados por consulta Flux. Trecho real do log do `actuator`
+(leituras de teste com a umidade do solo variando):
 
 ```text
-estufa-01 soil raw=38.5 -> clean=50.6 | irrigar=False (umidade do solo 50.6% adequada)
-estufa-01 soil raw=60.3 -> clean=61.1 | irrigar=False (umidade do solo 61.1% adequada)
+estufa-01 >>> VÁLVULA ABERTA — umidade do solo 18.0% <= limiar 30%
+estufa-01 soil=18.0 irrigar=True (umidade do solo 18.0% <= limiar 30%)
+estufa-01 >>> VÁLVULA FECHADA — umidade do solo 70.0% adequada
+estufa-01 >>> VÁLVULA ABERTA — umidade do solo 22.0% <= limiar 30%
 ```
+
+No `preprocessor`, cada leitura gera a versão tratada e a republica em `.../clean`
+(`estufa-01 soil raw=38.5 -> clean=50.6 (republicado em .../clean)`).
 
 > **Relógio do simulador.** No modo *streaming* o estado físico evolui em ritmo
 > acelerado (`time_scale`), mas cada leitura é carimbada com o **tempo real de
@@ -719,6 +740,7 @@ docker run --rm -v "$PWD/docs/relatorio/structurizr:/work" plantuml/plantuml \
 docker compose up -d
 uv run --package simulator simulator
 uv run --package preprocessor preprocessor
+uv run --package actuator actuator
 uv run --package api api      # http://localhost:8000/docs
 # Grafana: http://localhost:3000   InfluxDB: http://localhost:8086
 ```
@@ -742,9 +764,11 @@ faltantes** ao final e **redução de RMSE de até 91 %** frente ao sinal real.
 Sobre o dado tratado, a **decisão automatizada de irrigação** torna-se confiável,
 evitando os acionamentos espúrios que o ruído bruto provocaria.
 
-A arquitetura **edge → fog → cloud** com **MQTT + InfluxDB + FastAPI + Grafana**,
-empacotada em um monorepo reprodutível e testado, constitui uma base realista e
-extensível para um sistema de estufa inteligente em produção.
+A arquitetura **edge → fog → cloud** com **MQTT + InfluxDB + FastAPI + Grafana** —
+na qual o tratamento (`preprocessor`) e a atuação (`actuator`) são desacoplados
+por eventos no broker —, empacotada em um monorepo reprodutível e testado,
+constitui uma base realista e extensível para um sistema de estufa inteligente em
+produção.
 
 ## Referências {.unnumbered}
 
